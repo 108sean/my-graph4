@@ -20,7 +20,6 @@ def load_data():
     np.random.seed(42)
     n_samples = 800
     
-    # 카테고리 구조 매핑
     category_map = {
         '정책': ['정부지원', '규제개선', '진흥전략'],
         '산업': ['미디어', '웹툰/웹소설', '게임', '음원'],
@@ -50,7 +49,6 @@ selected_main_cat = st.sidebar.selectbox(
     options=df['category'].unique()
 )
 
-# 선택한 메인 카테고리에 해당하는 데이터만 필터링
 filtered_df = df[df['category'] == selected_main_cat]
 
 # 5. 핵심 지표 요약 (Metric)
@@ -64,7 +62,7 @@ with col3:
 
 st.divider()
 
-# 6. 집계 방식 선택 (총 조회수 vs 평균 조회수)
+# 6. 집계 방식 선택
 chart_type = st.radio(
     "📊 그래프 표현 방식을 선택하세요:",
     ("서브카테고리별 총 조회수", "서브카테고리별 평균 조회수"),
@@ -82,14 +80,14 @@ else:
 
 grouped_df = grouped_df.sort_values(by=y_col, ascending=False)
 
-# 7. Plotly를 활용한 인터랙티브 막대 그래프
+# 7. Plotly를 활용한 인터랙티브 막대 그래프 (이 부분이 수정되었습니다!)
 fig = px.bar(
     grouped_df,
     x='sub_category',
     y=y_col,
     color='sub_category',
     text=grouped_df[y_col].apply(lambda x: f"{x:,.0f}"),
-    title=<b>[{selected_main_cat}] 서브카테고리별 {y_label} 현황</b>,
+    title=f"<b>[{selected_main_cat}] 서브카테고리별 {y_label} 현황</b>",
     labels={'sub_category': '서브카테고리', y_col: y_label}
 )
 
