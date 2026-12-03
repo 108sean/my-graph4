@@ -1,101 +1,87 @@
 import streamlit as st
 import pandas as pd
-import numpy as np
 import plotly.express as px
 
 # 1. 페이지 설정
 st.set_page_config(
-    page_title="K-콘텐츠 간행물 서브카테고리별 조회수 분석",
+    page_title="K-콘텐츠 간행물 서브카테고리별 평균 조회수 분석",
     page_icon="📊",
     layout="wide"
 )
 
 # 2. 타이틀 및 설명
-st.title("📊 K-콘텐츠 간행물 서브카테고리별 조회수 대시보드")
-st.markdown("간행물 데이터를 바탕으로 메인 카테고리 안의 **서브카테고리별 조회수** 현황을 시각화합니다.")
+st.title("📊 K-콘텐츠 간행물 서브카테고리별 평균 서브조회수 대시보드")
+st.markdown("실제 업로드된 간행물 데이터를 바탕으로 **서브카테고리별 평균 서브조회수** 현황을 분석합니다.")
 
-# 3. 가상 데이터 로드 (상위 카테고리와 서브카테고리 포함)
+# 3. 실제 데이터 로드 함수 (인코딩 자동 대응)
 @st.cache_data
 def load_data():
-    np.random.seed(42)
-    n_samples = 800
-    
-    category_map = {
-        '정책': ['정부지원', '규제개선', '진흥전략'],
-        '산업': ['미디어', '웹툰/웹소설', '게임', '음원'],
-        '트렌드': ['소비자조사', '해외진출', '신기술'],
-        '기술': ['AI/DX', '메타버스/XR'],
-        '문화/예술': ['콘텐츠IP', '공연전시']
-    }
-    
-    categories = list(category_map.keys())
-    selected_cats = np.random.choice(categories, size=n_samples)
-    sub_cats = [np.random.choice(category_map[cat]) for cat in selected_cats]
-    
-    data = {
-        'title': [f"간행물 제목 {i+1}" for i in range(n_samples)],
-        'category': selected_cats,
-        'sub_category': sub_cats,
-        'views': np.random.exponential(scale=100000, size=n_samples).astype(int) + 5000
-    }
-    return pd.DataFrame(data)
+    file_path = '한국콘텐츠진흥원_K콘텐츠 간행물정보_20170310 2.csv'
+    try:
+        df = pd.read_csv(file_path, encoding='cp949')
+    except UnicodeDecodeError:
+        try:
+            df = pd.read_csv(file_path, encoding='utf-8')
+        except Exception as e:
+            st.error(f"파일을 읽는 중 오류가 발생했습니다: {e}")
+            return pd.DataFrame()
+    return df
 
 df = load_data()
 
-# 4. 사이드바 - 메인 카테고리 선택 필터
-st.sidebar.header("🔍 필터 옵션")
-selected_main_cat = st.sidebar.selectbox(
-    "메인 카테고리를 선택하세요:",
-    options=df['category'].unique()
-)
+if not df.empty:
+    # 4. 사이드바 - 서브카테고리 멀티 선택 필터
+    st.sidebar.header("🔍 필터 옵션")
+    
+    # 결측치(NaN) 제외한 고유 서브카테고리 목록 추출
+    available_sub_cats = df['서브카테고리'].dropna().unique()
+    
+    selected_sub_cats = st.sidebar.multiselect(
+        "조회할 서브카테고리를 선택하세요:",
+        options=available_sub_cats,
+        default=available_sub_cats
+    )
 
-filtered_df = df[df['category'] == selected_main_cat]
+    # 데이터 필터링 (선택한 서브카테고리 + 결측치 제거)
+    filtered_df = df[df['서브카테고리'].isin(selected_sub_cats)].dropna(subset=['서브조회수'])
 
-# 5. 핵심 지표 요약 (Metric)
-col1, col2, col3 = st.columns(3)
-with col1:
-    st.metric(label="선택 카테고리 간행물 수", value=f"{len(filtered_df):,} 건")
-with col2:
-    st.metric(label="총 조회수 합계", value=f"{filtered_df['views'].sum():,} 회")
-with col3:
-    st.metric(label="평균 조회수", value=f"{int(filtered_df['views'].mean()):,} 회")
+    # 5. 핵심 지표 요약 (Metric)
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        st.metric(label="분석 대상 서브게시물 수", value=f"{len(filtered_df):,} 건")
+    with col2:
+        st.metric(label="전체 서브조회수 합계", value=f"{filtered_df['서브조회수'].sum():,.0f} 회")
+    with col3:
+        overall_mean = filtered_df['서브조회수'].mean() if len(filtered_df) > 0 else 0
+        st.metric(label="전체 평균 서브조회수", value=f"{overall_mean:,.1f} 회")
 
-st.divider()
+    st.divider()
 
-# 6. 집계 방식 선택
-chart_type = st.radio(
-    "📊 그래프 표현 방식을 선택하세요:",
-    ("서브카테고리별 총 조회수", "서브카테고리별 평균 조회수"),
-    horizontal=True
-)
+    # 6. 서브카테고리별 평균 서브조회수 집계
+    if not filtered_df.empty:
+        grouped_df = filtered_df.groupby('서브카테고리')['서브조회수'].mean().reset_index()
+        grouped_df = grouped_df.sort_values(by='서브조회수', ascending=False)
 
-if chart_type == "서브카테고리별 총 조회수":
-    grouped_df = filtered_df.groupby('sub_category')['views'].sum().reset_index()
-    y_col = 'views'
-    y_label = '총 조회수'
+        # 7. Plotly를 활용한 인터랙티브 막대 그래프
+        fig = px.bar(
+            grouped_df,
+            x='서브카테고리',
+            y='서브조회수',
+            color='서브카테고리',
+            text=grouped_df['서브조회수'].apply(lambda x: f"{x:,.1f}"),
+            title="<b>서브카테고리별 평균 서브조회수 현황</b>",
+            labels={'서브카테고리': '서브카테고리', '서브조회수': '평균 서브조회수'}
+        )
+
+        fig.update_traces(textposition='outside')
+        fig.update_layout(xaxis_title="서브카테고리", yaxis_title="평균 서브조회수", showlegend=False)
+
+        st.plotly_chart(fig, use_container_width=True)
+    else:
+        st.warning("선택된 조건에 해당하는 데이터가 없습니다.")
+
+    # 8. 원본 데이터 테이블 확인
+    with st.expander("📋 필터링된 원본 데이터 보기"):
+        st.dataframe(filtered_df, use_container_width=True)
 else:
-    grouped_df = filtered_df.groupby('sub_category')['views'].mean().reset_index()
-    y_col = 'views'
-    y_label = '평균 조회수'
-
-grouped_df = grouped_df.sort_values(by=y_col, ascending=False)
-
-# 7. Plotly를 활용한 인터랙티브 막대 그래프 (이 부분이 수정되었습니다!)
-fig = px.bar(
-    grouped_df,
-    x='sub_category',
-    y=y_col,
-    color='sub_category',
-    text=grouped_df[y_col].apply(lambda x: f"{x:,.0f}"),
-    title=f"<b>[{selected_main_cat}] 서브카테고리별 {y_label} 현황</b>",
-    labels={'sub_category': '서브카테고리', y_col: y_label}
-)
-
-fig.update_traces(textposition='outside')
-fig.update_layout(xaxis_title="서브카테고리", yaxis_title=y_label, showlegend=False)
-
-st.plotly_chart(fig, use_container_width=True)
-
-# 8. 원본 데이터 테이블 확인
-with st.expander("📋 필터링된 원본 데이터 보기"):
-    st.dataframe(filtered_df, use_container_width=True)
+    st.error("데이터 파일을 불러올 수 없습니다. 파일 이름과 경로를 확인해주세요.")
